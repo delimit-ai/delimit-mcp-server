@@ -1,5 +1,5 @@
 {
-  "description": "Delimit hooks — surfaces open work at session start, prompts handoff at session end",
+  "description": "Delimit hooks — surfaces open work at session start",
   "hooks": {
     "SessionStart": [
       {
@@ -7,16 +7,6 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\""
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-stop.sh\""
           }
         ]
       }
