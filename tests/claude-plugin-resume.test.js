@@ -20,8 +20,7 @@ function snapshotDirectory(directory, prefix = '') {
 
 // Exercise the commands Claude actually loads, rather than a dormant helper.
 for (const [event, script, expected] of [
-    ['SessionStart', 'session-start.sh', /delimit_ledger_context.*delimit_handoff_list/],
-    ['Stop', 'session-stop.sh', /offer to create a Delimit handoff/],
+    ['SessionStart', 'session-start.sh', /delimit_ledger_context.*delimit_handoff_list.*offer `\/handoff` once/],
 ]) {
     test(`${event} emits fixed instructions without consulting local records or input`, {
         skip: process.platform === 'win32'
@@ -66,3 +65,10 @@ for (const [event, script, expected] of [
         }
     });
 }
+
+// Stop fires after every reply, and its additionalContext makes Claude keep
+// going, so a handoff nudge there runs every turn. Only SessionStart may be declared.
+test('the plugin declares only a SessionStart hook', () => {
+    assert.deepEqual(Object.keys(declarations), ['SessionStart']);
+    assert.equal(fs.existsSync(path.join(plugin, 'hooks', 'session-stop.sh')), false);
+});
