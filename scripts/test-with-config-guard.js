@@ -43,6 +43,7 @@ const TEST_FILES = [
     'tests/setup-no-clobber.test.js',
     'tests/setup-env-preservation.test.js',
     'tests/setup-codex-config-permissions.test.js',
+    'tests/setup-antigravity-plugin.test.js',
     'tests/config-export-import.test.js',
     'tests/cross-model-hooks.test.js',
     'tests/golden-path.test.js',

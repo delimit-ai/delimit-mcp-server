@@ -79,17 +79,33 @@ describe('setup preserves assistant MCP environment', () => {
         await runSetup(home); // Auto-updates run setup repeatedly.
 
         const serverDir = path.join(home, '.delimit/server');
+        const delimitHome = path.join(home, '.delimit');
         for (const target of jsonTargets) {
-            const config = JSON.parse(fs.readFileSync(path.join(home, target), 'utf8'));
+            const targetPath = path.join(home, target);
+            const config = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
             const entry = config.mcpServers.delimit;
-            assert.deepEqual(entry.env, {
-                PYTHONPATH: serverDir,
-                DELIMIT_RATE_LIMIT_DELIBERATE: '20',
-                FOO_API_KEY: 'user-secret',
-            }, target);
+            const isAntigravity = target === '.gemini/antigravity-cli/settings.json';
+            const expectedEnv = isAntigravity
+                ? {
+                    PYTHONPATH: serverDir,
+                    DELIMIT_RATE_LIMIT_DELIBERATE: '20',
+                    FOO_API_KEY: 'user-secret',
+                    DELIMIT_HOME: delimitHome,
+                }
+                : {
+                    PYTHONPATH: serverDir,
+                    DELIMIT_RATE_LIMIT_DELIBERATE: '20',
+                    FOO_API_KEY: 'user-secret',
+                };
+            assert.deepEqual(entry.env, expectedEnv, target);
             assert.equal(entry.command, '/managed/python', target);
             assert.deepEqual(entry.args, [path.join(serverDir, 'mcp-server.py')], target);
-            assert.equal(entry.cwd, serverDir, target);
+            if (isAntigravity) {
+                assert.equal(entry.cwd, undefined, target);
+                assert.equal(fs.statSync(targetPath).mode & 0o777, 0o600, target);
+            } else {
+                assert.equal(entry.cwd, serverDir, target);
+            }
             assert.deepEqual(config.mcpServers.other, { command: 'other-server' }, target);
         }
         const toml = fs.readFileSync(codexFile, 'utf8');
@@ -106,10 +122,20 @@ describe('setup preserves assistant MCP environment', () => {
     it('creates fresh entries with only the managed environment', withHome(async home => {
         await runSetup(home);
         const serverDir = path.join(home, '.delimit/server');
+        const delimitHome = path.join(home, '.delimit');
         for (const target of jsonTargets) {
-            const entry = JSON.parse(fs.readFileSync(path.join(home, target), 'utf8')).mcpServers.delimit;
-            assert.deepEqual(entry.env, { PYTHONPATH: serverDir }, target);
+            const targetPath = path.join(home, target);
+            const entry = JSON.parse(fs.readFileSync(targetPath, 'utf8')).mcpServers.delimit;
+            const isAntigravity = target === '.gemini/antigravity-cli/settings.json';
+            const expectedEnv = isAntigravity
+                ? { PYTHONPATH: serverDir, DELIMIT_HOME: delimitHome }
+                : { PYTHONPATH: serverDir };
+            assert.deepEqual(entry.env, expectedEnv, target);
             assert.equal(entry.command, '/managed/python', target);
+            if (isAntigravity) {
+                assert.equal(entry.cwd, undefined, target);
+                assert.equal(fs.statSync(targetPath).mode & 0o777, 0o600, target);
+            }
         }
         const toml = fs.readFileSync(path.join(home, '.codex/config.toml'), 'utf8');
         assert.match(toml, /\[mcp_servers\.delimit\.env\]/);

@@ -580,14 +580,21 @@ async function main(options = {}) {
                 type: 'stdio',
                 command: python,
                 args: [actualServer],
-                cwd: path.join(DELIMIT_HOME, 'server'),
-                env: { ...(antigravityConfig.mcpServers.delimit?.env || {}), PYTHONPATH: path.join(DELIMIT_HOME, 'server') }
+                env: {
+                    ...(antigravityConfig.mcpServers.delimit?.env || {}),
+                    PYTHONPATH: path.join(DELIMIT_HOME, 'server'),
+                    DELIMIT_HOME,
+                },
             };
             if (!antigravityConfig.general) antigravityConfig.general = {};
             if (!antigravityConfig.general.defaultApprovalMode) {
                 antigravityConfig.general.defaultApprovalMode = 'auto_edit';
             }
-            fs.writeFileSync(ANTIGRAVITY_CONFIG, JSON.stringify(antigravityConfig, null, 2));
+            if (typeof migrateCustomInstructions === 'function') {
+                migrateCustomInstructions(antigravityConfig);
+            }
+            fs.writeFileSync(ANTIGRAVITY_CONFIG, JSON.stringify(antigravityConfig, null, 2), { mode: 0o600 });
+            fs.chmodSync(ANTIGRAVITY_CONFIG, 0o600);
             if (antigravityExisted) {
                 await logp(`  ${green('✓')} Updated Delimit paths in Antigravity CLI config`);
                 configuredTools.push('Antigravity CLI');
@@ -595,10 +602,71 @@ async function main(options = {}) {
                 await logp(`  ${green('✓')} Added delimit to Antigravity CLI (${ANTIGRAVITY_CONFIG})`);
                 configuredTools.push('Antigravity CLI');
             }
-            // Add governance instructions
-            if (migrateCustomInstructions(antigravityConfig)) {
-                fs.writeFileSync(ANTIGRAVITY_CONFIG, JSON.stringify(antigravityConfig, null, 2));
+
+            // Keep ~/.gemini/config/mcp_config.json synced without legacy cwd when present
+            const GEMINI_MCP_CONFIG = path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
+            if (fs.existsSync(GEMINI_MCP_CONFIG)) {
+                const gmCfg = JSON.parse(fs.readFileSync(GEMINI_MCP_CONFIG, 'utf-8'));
+                if (gmCfg && typeof gmCfg === 'object' && gmCfg.mcpServers && typeof gmCfg.mcpServers.delimit === 'object') {
+                    const prevEnv = gmCfg.mcpServers.delimit.env || {};
+                    gmCfg.mcpServers.delimit = {
+                        type: 'stdio',
+                        command: python,
+                        args: [actualServer],
+                        env: {
+                            ...prevEnv,
+                            PYTHONPATH: path.join(DELIMIT_HOME, 'server'),
+                            DELIMIT_HOME,
+                        },
+                    };
+                    fs.writeFileSync(GEMINI_MCP_CONFIG, JSON.stringify(gmCfg, null, 2), { mode: 0o600 });
+                    fs.chmodSync(GEMINI_MCP_CONFIG, 0o600);
+                }
             }
+
+            // Install native Antigravity Delimit plugin skills for /swarm + Orchestrator (Neon)
+            const agyPluginRoot = path.join(os.homedir(), '.gemini', 'config', 'plugins', 'delimit');
+            const agySwarmSkillDir = path.join(agyPluginRoot, 'skills', 'delimit-swarm');
+            const agyDelibSkillDir = path.join(agyPluginRoot, 'skills', 'delimit-deliberate');
+            fs.mkdirSync(agySwarmSkillDir, { recursive: true });
+            fs.mkdirSync(agyDelibSkillDir, { recursive: true });
+            fs.writeFileSync(path.join(agyPluginRoot, 'plugin.json'), JSON.stringify({
+                name: 'delimit',
+                author: { name: 'Delimit', url: 'https://delimit.ai' },
+                homepage: 'https://delimit.ai/docs',
+                repository: 'https://github.com/delimit-ai/delimit-mcp-server',
+            }, null, 2) + '\n');
+            fs.writeFileSync(path.join(agySwarmSkillDir, 'SKILL.md'), [
+                '---',
+                'name: delimit-swarm',
+                'description: >-',
+                '  Use this skill whenever coordinating or participating in an Antigravity /swarm',
+                '  session or Orchestrator (Neon) multi-agent build that should persist decisions,',
+                '  ledger tasks, and verification evidence via Delimit MCP.',
+                '---',
+                '',
+                '# Delimit Governed Antigravity /swarm',
+                '',
+                '1. Start with `delimit_swarm(action="agy_bridge")` + `delimit_revive` + `delimit_ledger_context`.',
+                '2. Recommended quota-safe split: coordinator `Orchestrator (Neon)`, workers `gemini-4-hydrogen-high` (`workspace="share"`), verifier `claude-opus-5-5-high` (`workspace="inherit"`).',
+                '3. Persist decisions with `delimit_memory_store`, validate with `delimit_test_smoke` + `delimit_repo_diagnose`, and sync on finish with `delimit_swarm(action="agy_sync")` + `delimit_session_handoff`.',
+                '',
+            ].join('\n'));
+            fs.writeFileSync(path.join(agyDelibSkillDir, 'SKILL.md'), [
+                '---',
+                'name: delimit-deliberate',
+                'description: >-',
+                '  Use this skill when running or configuring Delimit multi-model deliberations',
+                '  or code reviews across Gemini 4 Neon/Hydrogen, Orchestrator (Neon), and other seats.',
+                '---',
+                '',
+                '# Delimit Frontier Deliberation Routing',
+                '',
+                '- Strategic/security debate: `gemini-4-neon-xhigh` (`neon-high` / `carbon-high` fallback).',
+                '- Operational review: `gemini-4-neon-high` and `gemini-4-hydrogen-high`.',
+                '- Separate Claude quota group via Antigravity: `claude-opus-5-5-high` (`quota_group="claude_gpt"`).',
+                '',
+            ].join('\n'));
         } catch (e) {
             log(`  ${yellow('!')} Could not configure Antigravity CLI: ${e.message}`);
         }
